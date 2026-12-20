@@ -23,6 +23,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: gradle assembleDebug --no-daemon
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk RideTrack.apk
@@ -31,9 +33,11 @@ jobs:
         with:
           name: RideTrack-debug
           path: RideTrack.apk
-      - name: Publish GitHub Release for version tags
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish release APK
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'RideTrack latest build' }}
           files: RideTrack.apk
           generate_release_notes: true
