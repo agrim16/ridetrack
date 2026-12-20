@@ -38,6 +38,9 @@ import org.osmdroid.views.overlay.Polyline
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -246,7 +249,7 @@ class MainActivity:ComponentActivity(){
        OutlinedButton(onClick={ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl)))},Modifier.fillMaxWidth()){Text("OPEN RELEASES")}
        Text("Download the APK from the release page and install it to update.",color=Grey,fontSize=11.sp)
       }
-      item{Divider(color=Grey.copy(alpha=.3f));Heading("ABOUT");Text("RideTrack 0.3.0 • OpenStreetMap, GPS, ride history and GPX export",color=Grey)}
+      item{Divider(color=Grey.copy(alpha=.3f));Heading("ABOUT");Text("RideTrack 0.4.0 • OpenStreetMap, GPS, ride history and GPX export",color=Grey)}
      }
     }
    }
