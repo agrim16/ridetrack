@@ -43,6 +43,7 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -106,7 +107,7 @@ class MainActivity:ComponentActivity(){
  val locatePerms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
   if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true){
    locationStatus="Getting a fresh GPS fix…"
-   fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+   fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
     .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="No reliable GPS fix. Try outdoors with Precise location enabled."}
     .addOnFailureListener{locationStatus="Location unavailable. Check GPS and permissions."}
   } else locationStatus="Location permission denied."
@@ -115,7 +116,7 @@ class MainActivity:ComponentActivity(){
   val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
   val coarse=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
   if(fine||coarse){
-   fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+   fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
     .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="Tap the location button to retry GPS."}
   }
  }
@@ -147,7 +148,17 @@ class MainActivity:ComponentActivity(){
        AndroidView(
         modifier=Modifier.fillMaxSize(),
         factory={context->
-         Configuration.getInstance().userAgentValue=context.packageName
+         val config=Configuration.getInstance()
+         val base=File(context.cacheDir,"osmdroid")
+         val tiles=File(base,"tiles")
+         base.mkdirs()
+         tiles.mkdirs()
+         config.load(context,context.getSharedPreferences("osmdroid",android.content.Context.MODE_PRIVATE))
+         config.osmdroidBasePath=base
+         config.osmdroidTileCache=tiles
+         config.userAgentValue=context.packageName
+         markerRef=null
+         lineRef=null
          MapView(context).apply{
           setTileSource(TileSourceFactory.MAPNIK)
           setMultiTouchControls(true)
@@ -196,7 +207,7 @@ class MainActivity:ComponentActivity(){
          if(!fine&&!coarse) locatePerms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
          else {
           locationStatus="Getting a fresh GPS fix…"
-          fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+          fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
            .addOnSuccessListener { loc->
             if(loc!=null && loc.hasAccuracy() && loc.accuracy<=50f){
              pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"
