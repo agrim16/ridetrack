@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,8 +29,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.*
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -50,13 +58,15 @@ class MainActivity:ComponentActivity(){
 @Composable private fun App(){
  val ctx= LocalContext.current
  val scope= rememberCoroutineScope()
+ val lifecycleOwner=LocalLifecycleOwner.current
+ val mapRef= remember{ mutableStateOf<MapView?>(null) }
  var tab by remember{mutableIntStateOf(0)}
  var tracking by remember{mutableStateOf(false)}
  var metres by remember{mutableFloatStateOf(0f)}
  var speed by remember{mutableFloatStateOf(0f)}
  var seconds by remember{mutableLongStateOf(0)}
- var pos by remember{mutableStateOf<LatLng?>(null)}
- var route by remember{mutableStateOf(emptyList<LatLng>())}
+ var pos by remember{mutableStateOf<GeoPoint?>(null)}
+ var route by remember{mutableStateOf(emptyList<GeoPoint>())}
  var rides by remember{mutableStateOf(emptyList<RideSummary>())}
  var selected by remember{mutableStateOf<RideSummary?>(null)}
  var update by remember{mutableStateOf("Check for the latest RideTrack release.")}
@@ -65,12 +75,20 @@ class MainActivity:ComponentActivity(){
  fun refresh(){
   val p=ctx.getSharedPreferences(TrackingService.PREFS,android.content.Context.MODE_PRIVATE)
   tracking=p.getBoolean("tracking",false); metres=p.getFloat("distance",0f);speed=p.getFloat("speed",0f);seconds=p.getLong("elapsed",0)
-  val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);pos=if(a.isNaN()||b.isNaN())null else LatLng(a.toDouble(),b.toDouble())
+  val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);pos=if(a.isNaN()||b.isNaN())null else GeoPoint(a.toDouble(),b.toDouble())
   val activeId=p.getLong("activeRideId",-1L)
-  route=if(activeId>=0) RideStore.points(ctx,activeId).map{LatLng(it.lat,it.lon)} else emptyList()
+  route=if(activeId>=0) RideStore.points(ctx,activeId).map{GeoPoint(it.lat,it.lon)} else emptyList()
   rides=RideStore.rides(ctx)
  }
  LaunchedEffect(Unit){while(true){refresh();delay(1000)}}
+ DisposableEffect(lifecycleOwner,mapRef.value){
+  val map=mapRef.value
+  val observer=LifecycleEventObserver{_,event->
+   when(event){Lifecycle.Event.ON_RESUME->map?.onResume();Lifecycle.Event.ON_PAUSE->map?.onPause();else->Unit}
+  }
+  lifecycleOwner.lifecycle.addObserver(observer)
+  onDispose{lifecycleOwner.lifecycle.removeObserver(observer);map?.onPause();map?.onDetach()}
+ }
  val perms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
   if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true)
    ContextCompat.startForegroundService(ctx,Intent(ctx,TrackingService::class.java).setAction(TrackingService.ACTION_START))
@@ -98,12 +116,36 @@ class MainActivity:ComponentActivity(){
     Spacer(Modifier.height(12.dp))
     when(tab){
      0->{
-      if(pos!=null){
-       val camera= rememberCameraPositionState()
-       LaunchedEffect(pos){pos?.let{camera.position=com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(it,16f)}}
-       GoogleMap(Modifier.fillMaxWidth().weight(1f),cameraPositionState=camera,uiSettings=MapUiSettings(zoomControlsEnabled=false)){if(route.size>1) Polyline(points=route,color=Green,width=8f)
-        Marker(state=MarkerState(pos!!),title="You")}
-      }else Box(Modifier.fillMaxWidth().weight(1f).background(Panel,RoundedCornerShape(20.dp)),contentAlignment=Alignment.Center){Text("Start a ride to see your live map",color=Grey)}
+      AndroidView(
+       modifier=Modifier.fillMaxWidth().weight(1f).background(Panel,RoundedCornerShape(20.dp)),
+       factory={context->
+        Configuration.getInstance().userAgentValue=context.packageName
+        MapView(context).apply{
+         setTileSource(TileSourceFactory.MAPNIK)
+         setMultiTouchControls(true)
+         controller.setZoom(15.5)
+         controller.setCenter(GeoPoint(12.9716,77.5946))
+         mapRef.value=this
+        }
+       },
+       update={map->
+        map.overlays.removeAll{it is Marker||it is Polyline}
+        if(route.size>1){
+         val line=Polyline(map)
+         line.setPoints(route)
+         line.outlinePaint.color=android.graphics.Color.rgb(101,230,165)
+         line.outlinePaint.strokeWidth=8f
+         map.overlays.add(line)
+        }
+        pos?.let{point->
+         map.controller.setCenter(point)
+         val marker=Marker(map).apply{position=point;title="You";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)}
+         map.overlays.add(marker)
+        }
+        map.invalidate()
+       }
+      )
+      Text("© OpenStreetMap contributors",color=Grey,fontSize=10.sp,modifier=Modifier.align(Alignment.End))
       Spacer(Modifier.height(10.dp))
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        Stat("DISTANCE",String.format(Locale.getDefault(),"%.2f km",metres/1000),Modifier.weight(1f))
@@ -160,7 +202,7 @@ class MainActivity:ComponentActivity(){
        OutlinedButton(onClick={ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl)))},Modifier.fillMaxWidth()){Text("OPEN RELEASES")}
        Text("Download the APK from the release page and install it to update.",color=Grey,fontSize=11.sp)
       }
-      item{Divider(color=Grey.copy(alpha=.3f));Heading("ABOUT");Text("RideTrack 0.2.0 • GPS, ride history and GPX export",color=Grey)}
+      item{Divider(color=Grey.copy(alpha=.3f));Heading("ABOUT");Text("RideTrack 0.3.0 • OpenStreetMap, GPS, ride history and GPX export",color=Grey)}
      }
     }
    }
