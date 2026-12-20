@@ -55,7 +55,7 @@ class MainActivity:ComponentActivity(){
  var metres by remember{mutableFloatStateOf(0f)}
  var speed by remember{mutableFloatStateOf(0f)}
  var seconds by remember{mutableLongStateOf(0)}
- var pos by remember{mutableStateOf<LatLng?>(null)}
+ var pos by remember{mutableStateOf<LatLng?>(null)}\n var route by remember{mutableStateOf(emptyList<LatLng>())}
  var rides by remember{mutableStateOf(emptyList<RideSummary>())}
  var selected by remember{mutableStateOf<RideSummary?>(null)}
  var update by remember{mutableStateOf("Check for the latest RideTrack release.")}
@@ -98,7 +98,7 @@ class MainActivity:ComponentActivity(){
       if(pos!=null){
        val camera= rememberCameraPositionState()
        LaunchedEffect(pos){pos?.let{camera.position=com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(it,16f)}}
-       GoogleMap(Modifier.fillMaxWidth().weight(1f),cameraPositionState=camera,uiSettings=MapUiSettings(zoomControlsEnabled=false)){Marker(state=MarkerState(pos!!),title="You")}
+       GoogleMap(Modifier.fillMaxWidth().weight(1f),cameraPositionState=camera,uiSettings=MapUiSettings(zoomControlsEnabled=false)){if(route.size>1) Polyline(points=route,color=Green,width=8f)\n        Marker(state=MarkerState(pos!!),title="You")}
       }else Box(Modifier.fillMaxWidth().weight(1f).background(Panel,RoundedCornerShape(20.dp)),contentAlignment=Alignment.Center){Text("Start a ride to see your live map",color=Grey)}
       Spacer(Modifier.height(10.dp))
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
