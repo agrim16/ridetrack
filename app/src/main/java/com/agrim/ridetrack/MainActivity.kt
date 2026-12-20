@@ -93,6 +93,7 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(Unit){while(true){refresh();delay(1000)}}
  DisposableEffect(lifecycleOwner,mapRef.value){
   val map=mapRef.value
+  if(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) map?.onResume()
   val observer=LifecycleEventObserver{_,event->
    when(event){Lifecycle.Event.ON_RESUME->map?.onResume();Lifecycle.Event.ON_PAUSE->map?.onPause();else->Unit}
   }
