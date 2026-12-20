@@ -66,6 +66,10 @@ class MainActivity:ComponentActivity(){
  var speed by remember{mutableFloatStateOf(0f)}
  var seconds by remember{mutableLongStateOf(0)}
  var pos by remember{mutableStateOf<GeoPoint?>(null)}
+ var centerRequest by remember{mutableIntStateOf(0)}
+ var locationStatus by remember{mutableStateOf("Location not requested")}
+ var accuracy by remember{mutableFloatStateOf(0f)}
+ val fused=remember{LocationServices.getFusedLocationProviderClient(ctx)}
  var route by remember{mutableStateOf(emptyList<GeoPoint>())}
  var rides by remember{mutableStateOf(emptyList<RideSummary>())}
  var selected by remember{mutableStateOf<RideSummary?>(null)}
@@ -75,7 +79,7 @@ class MainActivity:ComponentActivity(){
  fun refresh(){
   val p=ctx.getSharedPreferences(TrackingService.PREFS,android.content.Context.MODE_PRIVATE)
   tracking=p.getBoolean("tracking",false); metres=p.getFloat("distance",0f);speed=p.getFloat("speed",0f);seconds=p.getLong("elapsed",0)
-  val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);pos=if(a.isNaN()||b.isNaN())null else GeoPoint(a.toDouble(),b.toDouble())
+  val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);if(tracking&&!a.isNaN()&&!b.isNaN())pos=GeoPoint(a.toDouble(),b.toDouble());accuracy=p.getFloat("accuracy",accuracy)
   val activeId=p.getLong("activeRideId",-1L)
   route=if(activeId>=0) RideStore.points(ctx,activeId).map{GeoPoint(it.lat,it.lon)} else emptyList()
   rides=RideStore.rides(ctx)
@@ -92,6 +96,22 @@ class MainActivity:ComponentActivity(){
  val perms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
   if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true)
    ContextCompat.startForegroundService(ctx,Intent(ctx,TrackingService::class.java).setAction(TrackingService.ACTION_START))
+ }
+ val locatePerms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
+  if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true){
+   locationStatus="Getting a fresh GPS fix…"
+   fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+    .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="No reliable GPS fix. Try outdoors with Precise location enabled."}
+    .addOnFailureListener{locationStatus="Location unavailable. Check GPS and permissions."}
+  } else locationStatus="Location permission denied."
+ }
+ LaunchedEffect(Unit){
+  val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+  val coarse=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+  if(fine||coarse){
+   fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+    .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="Tap the location button to retry GPS."}
+  }
  }
  val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")){uri->
   val ride=selected
@@ -111,41 +131,65 @@ class MainActivity:ComponentActivity(){
    NavigationBarItem(tab==2,{tab=2},icon={Icon(Icons.Default.Settings,null)},label={Text("Settings")})
   }}){padding->
    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)){
-    Text("RIDE TRACK",color=Green,fontWeight=FontWeight.Bold,letterSpacing=2.sp,fontSize=12.sp)
-    Text(listOf(if(tracking)"Ride in progress" else "Ready to ride?","Ride history","Settings")[tab],color=Color.White,fontSize=27.sp,fontWeight=FontWeight.Bold)
+    Text("R I D E T R A C K",color=Green,fontWeight=FontWeight.Bold,letterSpacing=1.sp,fontSize=12.sp)
+    Text(listOf(if(tracking)"Your ride" else "Ready to ride?","Your rides","Settings")[tab],color=Color.White,fontSize=28.sp,fontWeight=FontWeight.Bold)
     Spacer(Modifier.height(12.dp))
     when(tab){
      0->{
-      AndroidView(
-       modifier=Modifier.fillMaxWidth().weight(1f).background(Panel,RoundedCornerShape(20.dp)),
-       factory={context->
-        Configuration.getInstance().userAgentValue=context.packageName
-        MapView(context).apply{
-         setTileSource(TileSourceFactory.MAPNIK)
-         setMultiTouchControls(true)
-         controller.setZoom(15.5)
-         controller.setCenter(GeoPoint(12.9716,77.5946))
-         mapRef.value=this
+      var lastCenteredRequest by remember{mutableIntStateOf(-1)}
+      Box(Modifier.fillMaxWidth().weight(1f).background(Panel,RoundedCornerShape(20.dp))) {
+       AndroidView(
+        modifier=Modifier.fillMaxSize(),
+        factory={context->
+         Configuration.getInstance().userAgentValue=context.packageName
+         MapView(context).apply{
+          setTileSource(TileSourceFactory.MAPNIK)
+          setMultiTouchControls(true)
+          controller.setZoom(5.0)
+          controller.setCenter(GeoPoint(20.5937,78.9629))
+          mapRef.value=this
+         }
+        },
+        update={map->
+         map.overlays.removeAll{it is Marker||it is Polyline}
+         if(route.size>1){
+          val line=Polyline(map)
+          line.setPoints(route)
+          line.outlinePaint.color=android.graphics.Color.rgb(101,230,165)
+          line.outlinePaint.strokeWidth=8f
+          map.overlays.add(line)
+         }
+         pos?.let{point->
+          val marker=Marker(map).apply{position=point;title="Current GPS position";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)}
+          map.overlays.add(marker)
+          if(lastCenteredRequest!=centerRequest){
+           map.controller.setZoom(17.0)
+           map.controller.animateTo(point)
+           lastCenteredRequest=centerRequest
+          }
+         }
+         map.invalidate()
         }
-       },
-       update={map->
-        map.overlays.removeAll{it is Marker||it is Polyline}
-        if(route.size>1){
-         val line=Polyline(map)
-         line.setPoints(route)
-         line.outlinePaint.color=android.graphics.Color.rgb(101,230,165)
-         line.outlinePaint.strokeWidth=8f
-         map.overlays.add(line)
-        }
-        pos?.let{point->
-         map.controller.setCenter(point)
-         val marker=Marker(map).apply{position=point;title="You";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)}
-         map.overlays.add(marker)
-        }
-        map.invalidate()
-       }
-      )
-      Text("© OpenStreetMap contributors",color=Grey,fontSize=10.sp,modifier=Modifier.align(Alignment.End))
+       )
+       FilledTonalIconButton(
+        onClick={
+         val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+         val coarse=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+         if(!fine&&!coarse) locatePerms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
+         else {
+          locationStatus="Getting a fresh GPS fix…"
+          fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+           .addOnSuccessListener { loc->
+            if(loc!=null && loc.hasAccuracy() && loc.accuracy<=50f){
+             pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"
+            } else locationStatus="GPS fix unavailable. Turn on precise location and try outdoors."
+           }.addOnFailureListener{locationStatus="Could not get location. Check GPS permission and try again."}
+         }
+        },
+        modifier=Modifier.align(Alignment.TopEnd).padding(12.dp)
+       ){Icon(Icons.Default.MyLocation,contentDescription="Find my current location")}
+      }
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(locationStatus,color=Grey,fontSize=11.sp);Text("© OpenStreetMap",color=Grey,fontSize=10.sp)}
       Spacer(Modifier.height(10.dp))
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        Stat("DISTANCE",String.format(Locale.getDefault(),"%.2f km",metres/1000),Modifier.weight(1f))
