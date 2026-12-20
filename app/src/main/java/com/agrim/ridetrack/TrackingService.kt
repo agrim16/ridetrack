@@ -44,7 +44,7 @@ class TrackingService : Service() {
             val elapsedMs = location.time - previous.time
             if (elapsedMs <= 0L) return
             val segment = previous.distanceTo(location).toDouble()
-            val noiseFloor = max(MIN_MOVEMENT_METRES, (previous.accuracy + location.accuracy) * 0.65f)
+            val noiseFloor = max(MIN_MOVEMENT_METRES, ((previous.accuracy + location.accuracy) * 0.65f).toDouble())
             if (segment < noiseFloor) return
             if (segment > MAX_SEGMENT_METRES || segment / (elapsedMs / 1000.0) > MAX_PLAUSIBLE_SPEED_MPS) return
             distance += segment
