@@ -108,16 +108,16 @@ class MainActivity:ComponentActivity(){
  val locatePerms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
   if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true){
    locationStatus="Getting a fresh GPS fix…"
-   fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
-    .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="No reliable GPS fix. Try outdoors with Precise location enabled."}
+   fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+    .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f&&System.currentTimeMillis()-loc.time in 0L..30000L){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="No reliable GPS fix. Try outdoors with Precise location enabled."}
     .addOnFailureListener{locationStatus="Location unavailable. Check GPS and permissions."}
   } else locationStatus="Location permission denied."
  }
  LaunchedEffect(Unit){
   val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
   if(fine){
-   fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
-    .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="Tap the location button to retry GPS."}
+   fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
+    .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f&&System.currentTimeMillis()-loc.time in 0L..30000L){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="Tap the location button to retry GPS."}
   }
  }
  val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")){uri->
@@ -206,9 +206,9 @@ class MainActivity:ComponentActivity(){
          if(!fine) locatePerms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
          else {
           locationStatus="Getting a fresh GPS fix…"
-          fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
+          fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY,CancellationTokenSource().token)
            .addOnSuccessListener { loc->
-            if(loc!=null && loc.hasAccuracy() && loc.accuracy<=50f){
+            if(loc!=null && loc.hasAccuracy() && loc.accuracy<=50f && System.currentTimeMillis()-loc.time in 0L..30000L){
              pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"
             } else locationStatus="GPS fix unavailable. Turn on precise location and try outdoors."
            }.addOnFailureListener{locationStatus="Could not get location. Check GPS permission and try again."}
