@@ -55,7 +55,8 @@ class MainActivity:ComponentActivity(){
  var metres by remember{mutableFloatStateOf(0f)}
  var speed by remember{mutableFloatStateOf(0f)}
  var seconds by remember{mutableLongStateOf(0)}
- var pos by remember{mutableStateOf<LatLng?>(null)}\n var route by remember{mutableStateOf(emptyList<LatLng>())}
+ var pos by remember{mutableStateOf<LatLng?>(null)}
+ var route by remember{mutableStateOf(emptyList<LatLng>())}
  var rides by remember{mutableStateOf(emptyList<RideSummary>())}
  var selected by remember{mutableStateOf<RideSummary?>(null)}
  var update by remember{mutableStateOf("Check for the latest RideTrack release.")}
