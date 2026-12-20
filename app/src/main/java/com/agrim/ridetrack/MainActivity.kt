@@ -74,6 +74,8 @@ class MainActivity:ComponentActivity(){
  var accuracy by remember{mutableFloatStateOf(0f)}
  val fused=remember{LocationServices.getFusedLocationProviderClient(ctx)}
  var route by remember{mutableStateOf(emptyList<GeoPoint>())}
+ var markerRef by remember{mutableStateOf<Marker?>(null)}
+ var lineRef by remember{mutableStateOf<Polyline?>(null)}
  var rides by remember{mutableStateOf(emptyList<RideSummary>())}
  var selected by remember{mutableStateOf<RideSummary?>(null)}
  var update by remember{mutableStateOf("Check for the latest RideTrack release.")}
@@ -82,7 +84,7 @@ class MainActivity:ComponentActivity(){
  fun refresh(){
   val p=ctx.getSharedPreferences(TrackingService.PREFS,android.content.Context.MODE_PRIVATE)
   tracking=p.getBoolean("tracking",false); metres=p.getFloat("distance",0f);speed=p.getFloat("speed",0f);seconds=p.getLong("elapsed",0)
-  val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);if(tracking&&!a.isNaN()&&!b.isNaN())pos=GeoPoint(a.toDouble(),b.toDouble());accuracy=p.getFloat("accuracy",accuracy)
+  val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);if(!a.isNaN()&&!b.isNaN())pos=GeoPoint(a.toDouble(),b.toDouble());accuracy=p.getFloat("accuracy",accuracy)
   val activeId=p.getLong("activeRideId",-1L)
   route=if(activeId>=0) RideStore.points(ctx,activeId).map{GeoPoint(it.lat,it.lon)} else emptyList()
   rides=RideStore.rides(ctx)
@@ -97,8 +99,9 @@ class MainActivity:ComponentActivity(){
   onDispose{lifecycleOwner.lifecycle.removeObserver(observer);map?.onPause();map?.onDetach()}
  }
  val perms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
-  if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true)
+  if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true)
    ContextCompat.startForegroundService(ctx,Intent(ctx,TrackingService::class.java).setAction(TrackingService.ACTION_START))
+  else locationStatus="Precise location is required to record an accurate ride. Enable it in App settings."
  }
  val locatePerms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
   if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true){
@@ -154,22 +157,34 @@ class MainActivity:ComponentActivity(){
          }
         },
         update={map->
-         map.overlays.removeAll{it is Marker||it is Polyline}
          if(route.size>1){
-          val line=Polyline(map)
+          val line=lineRef ?: Polyline(map).also{
+           it.outlinePaint.color=android.graphics.Color.rgb(101,230,165)
+           it.outlinePaint.strokeWidth=8f
+           map.overlays.add(it)
+           lineRef=it
+          }
           line.setPoints(route)
-          line.outlinePaint.color=android.graphics.Color.rgb(101,230,165)
-          line.outlinePaint.strokeWidth=8f
-          map.overlays.add(line)
+         } else {
+          lineRef?.let{map.overlays.remove(it)}
+          lineRef=null
          }
          pos?.let{point->
-          val marker=Marker(map).apply{position=point;title="Current GPS position";setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)}
-          map.overlays.add(marker)
+          val marker=markerRef ?: Marker(map).also{
+           it.title="Current GPS position"
+           it.setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_BOTTOM)
+           map.overlays.add(it)
+           markerRef=it
+          }
+          marker.position=point
           if(lastCenteredRequest!=centerRequest){
            map.controller.setZoom(17.0)
            map.controller.animateTo(point)
            lastCenteredRequest=centerRequest
           }
+         } ?: run {
+          markerRef?.let{map.overlays.remove(it)}
+          markerRef=null
          }
          map.invalidate()
         }
@@ -204,8 +219,7 @@ class MainActivity:ComponentActivity(){
        if(tracking)ctx.startService(Intent(ctx,TrackingService::class.java).setAction(TrackingService.ACTION_STOP))
        else{
         val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
-        val coarse=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
-        if(fine||coarse)ContextCompat.startForegroundService(ctx,Intent(ctx,TrackingService::class.java).setAction(TrackingService.ACTION_START))
+        if(fine)ContextCompat.startForegroundService(ctx,Intent(ctx,TrackingService::class.java).setAction(TrackingService.ACTION_START))
         else perms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.POST_NOTIFICATIONS))
        }
       },Modifier.fillMaxWidth().height(56.dp),shape=RoundedCornerShape(16.dp)){Text(if(tracking)"STOP & SAVE RIDE" else "START RIDE",fontWeight=FontWeight.Bold)}
@@ -225,7 +239,7 @@ class MainActivity:ComponentActivity(){
      else->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
       item{
        Heading("PERMISSIONS GUIDE")
-       Guide("Location — required","Allow precise location while using RideTrack. GPS provides route points, distance and speed.")
+       Guide("Location — required","Allow precise location while using RideTrack. Approximate location is not accurate enough for reliable cycling routes, distance or speed.")
        Guide("Notifications — recommended","Allow notifications so Android can show the ongoing recording service.")
        Guide("Background recording","Start the ride while the app is open. The foreground service keeps recording when you switch to music or another app. You do not need to grant Always allow location for this flow.")
        Guide("Battery","If your phone stops recording, open Android App info → Battery and choose Unrestricted. Do not force-stop RideTrack.")
@@ -249,7 +263,7 @@ class MainActivity:ComponentActivity(){
        OutlinedButton(onClick={ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl)))},Modifier.fillMaxWidth()){Text("OPEN RELEASES")}
        Text("Download the APK from the release page and install it to update.",color=Grey,fontSize=11.sp)
       }
-      item{Divider(color=Grey.copy(alpha=.3f));Heading("ABOUT");Text("RideTrack 0.4.0 • OpenStreetMap, GPS, ride history and GPX export",color=Grey)}
+      item{Divider(color=Grey.copy(alpha=.3f));Heading("ABOUT");Text("RideTrack 0.5.0 • OpenStreetMap, GPS, ride history and GPX export",color=Grey)}
      }
     }
    }
