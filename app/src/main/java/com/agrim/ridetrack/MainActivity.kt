@@ -66,6 +66,8 @@ class MainActivity:ComponentActivity(){
   val p=ctx.getSharedPreferences(TrackingService.PREFS,android.content.Context.MODE_PRIVATE)
   tracking=p.getBoolean("tracking",false); metres=p.getFloat("distance",0f);speed=p.getFloat("speed",0f);seconds=p.getLong("elapsed",0)
   val a=p.getFloat("lat",Float.NaN);val b=p.getFloat("lon",Float.NaN);pos=if(a.isNaN()||b.isNaN())null else LatLng(a.toDouble(),b.toDouble())
+  val activeId=p.getLong("activeRideId",-1L)
+  route=if(activeId>=0) RideStore.points(ctx,activeId).map{LatLng(it.lat,it.lon)} else emptyList()
   rides=RideStore.rides(ctx)
  }
  LaunchedEffect(Unit){while(true){refresh();delay(1000)}}
