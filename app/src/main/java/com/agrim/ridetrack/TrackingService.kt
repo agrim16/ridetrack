@@ -69,7 +69,7 @@ class TrackingService : Service() {
         distance = 0.0
         last = null
         rideId = RideStore.startRide(this, startedAt)
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("tracking", true).putFloat("distance", 0f).putFloat("speed", 0f).putLong("elapsed", 0L).apply()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("tracking", true).putLong("activeRideId", rideId).putFloat("distance", 0f).putFloat("speed", 0f).putLong("elapsed", 0L).apply()
         startForeground(NOTIFICATION_ID, notification("Recording your cycling route"))
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
             .setMinUpdateIntervalMillis(750L)
@@ -86,7 +86,7 @@ class TrackingService : Service() {
         if (!stopping.compareAndSet(false, true)) return
         try { fused.removeLocationUpdates(callback) } catch (_: Exception) {}
         if (rideId != -1L) RideStore.finishRide(this, rideId, System.currentTimeMillis(), distance, (System.currentTimeMillis() - startedAt) / 1000L)
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("tracking", false).apply()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("tracking", false).remove("activeRideId").apply()
         rideId = -1L
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
