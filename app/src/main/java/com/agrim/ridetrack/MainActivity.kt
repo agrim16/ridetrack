@@ -140,7 +140,7 @@ class MainActivity:ComponentActivity(){
       }
       item{
        Divider(color=Grey.copy(alpha=.3f));Heading("APP UPDATES");Text(update,color=Grey)
-       Button(enabled=!checking,onClick={
+       Button(enabled=!checking,modifier=Modifier.fillMaxWidth(),onClick={
         checking=true;scope.launch{
          val found=withContext(Dispatchers.IO){try{
           val c=URL("https://api.github.com/repos/agrim16/ridetrack/releases/latest").openConnection() as HttpURLConnection
@@ -152,7 +152,7 @@ class MainActivity:ComponentActivity(){
          if(found==null)update="No published release found yet, or network unavailable."
          else{update="Latest release: ${found.first}. Open Releases to download the APK.";releaseUrl=found.second}
         }
-       },Modifier.fillMaxWidth()){Text(if(checking)"CHECKING…" else "CHECK FOR UPDATES")}
+       }){Text(if(checking)"CHECKING…" else "CHECK FOR UPDATES")}
        OutlinedButton(onClick={ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(releaseUrl)))},Modifier.fillMaxWidth()){Text("OPEN RELEASES")}
        Text("Download the APK from the release page and install it to update.",color=Grey,fontSize=11.sp)
       }
