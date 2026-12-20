@@ -105,7 +105,7 @@ class MainActivity:ComponentActivity(){
   else locationStatus="Precise location is required to record an accurate ride. Enable it in App settings."
  }
  val locatePerms=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){r->
-  if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true||r[Manifest.permission.ACCESS_COARSE_LOCATION]==true){
+  if(r[Manifest.permission.ACCESS_FINE_LOCATION]==true){
    locationStatus="Getting a fresh GPS fix…"
    fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
     .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="No reliable GPS fix. Try outdoors with Precise location enabled."}
@@ -114,8 +114,7 @@ class MainActivity:ComponentActivity(){
  }
  LaunchedEffect(Unit){
   val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
-  val coarse=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
-  if(fine||coarse){
+  if(fine){
    fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
     .addOnSuccessListener{loc->if(loc!=null&&loc.hasAccuracy()&&loc.accuracy<=50f){pos=GeoPoint(loc.latitude,loc.longitude);accuracy=loc.accuracy;centerRequest++;locationStatus="GPS accuracy ±${loc.accuracy.toInt()} m"}else locationStatus="Tap the location button to retry GPS."}
   }
@@ -203,8 +202,7 @@ class MainActivity:ComponentActivity(){
        FilledTonalIconButton(
         onClick={
          val fine=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
-         val coarse=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
-         if(!fine&&!coarse) locatePerms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
+         if(!fine) locatePerms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
          else {
           locationStatus="Getting a fresh GPS fix…"
           fused.getCurrentLocation(CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).setMaxUpdateAgeMillis(0L).setDurationMillis(15000L).build(),CancellationTokenSource().token)
