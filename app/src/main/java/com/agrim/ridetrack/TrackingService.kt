@@ -14,11 +14,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.*
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
 
 class TrackingService : Service() {
     private lateinit var fused: FusedLocationProviderClient
     private lateinit var callback: LocationCallback
-    private var last: Location? = null
+    private var lastAccepted: Location? = null
     private var distance = 0.0
     private var startedAt = 0L
     private var rideId = -1L
@@ -30,24 +31,35 @@ class TrackingService : Service() {
         createChannel()
         callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                result.locations.forEach { location ->
-                    val previous = last
-                    if (previous != null) {
-                        val segment = previous.distanceTo(location).toDouble()
-                        if (segment in 1.0..250.0) distance += segment
-                    }
-                    last = location
-                    RideStore.addPoint(this@TrackingService, rideId, location.latitude, location.longitude, location.time)
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putFloat("distance", distance.toFloat())
-                        .putFloat("speed", if (location.hasSpeed()) location.speed * 3.6f else 0f)
-                        .putLong("elapsed", (System.currentTimeMillis() - startedAt) / 1000L)
-                        .putFloat("lat", location.latitude.toFloat())
-                        .putFloat("lon", location.longitude.toFloat())
-                        .apply()
-                }
+                result.locations.forEach(::acceptLocation)
             }
         }
+    }
+
+    private fun acceptLocation(location: Location) {
+        if (!location.hasAccuracy() || location.accuracy > MAX_ACCURACY_METRES) return
+        if (location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0) return
+        val previous = lastAccepted
+        if (previous != null) {
+            val elapsedMs = location.time - previous.time
+            if (elapsedMs <= 0L) return
+            val segment = previous.distanceTo(location).toDouble()
+            val noiseFloor = max(MIN_MOVEMENT_METRES, (previous.accuracy + location.accuracy) * 0.65f)
+            if (segment < noiseFloor) return
+            if (segment > MAX_SEGMENT_METRES || segment / (elapsedMs / 1000.0) > MAX_PLAUSIBLE_SPEED_MPS) return
+            distance += segment
+        }
+        lastAccepted = Location(location)
+        RideStore.addPoint(this, rideId, location.latitude, location.longitude, location.time)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putFloat("distance", distance.toFloat())
+            .putFloat("speed", if (location.hasSpeed() && location.speed <= MAX_PLAUSIBLE_SPEED_MPS) location.speed * 3.6f else 0f)
+            .putLong("elapsed", (System.currentTimeMillis() - startedAt) / 1000L)
+            .putFloat("lat", location.latitude.toFloat())
+            .putFloat("lon", location.longitude.toFloat())
+            .putFloat("accuracy", location.accuracy)
+            .putLong("locationTime", location.time)
+            .apply()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -60,20 +72,25 @@ class TrackingService : Service() {
 
     private fun startRide() {
         if (rideId != -1L) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
             return
         }
         startedAt = System.currentTimeMillis()
         distance = 0.0
-        last = null
+        lastAccepted = null
+        stopping.set(false)
         rideId = RideStore.startRide(this, startedAt)
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("tracking", true).putLong("activeRideId", rideId).putFloat("distance", 0f).putFloat("speed", 0f).putLong("elapsed", 0L).apply()
-        startForeground(NOTIFICATION_ID, notification("Recording your cycling route"))
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-            .setMinUpdateIntervalMillis(750L)
-            .setWaitForAccurateLocation(false)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putBoolean("tracking", true).putLong("activeRideId", rideId)
+            .putFloat("distance", 0f).putFloat("speed", 0f).putLong("elapsed", 0L)
+            .remove("lat").remove("lon").remove("accuracy").apply()
+        startForeground(NOTIFICATION_ID, notification("Waiting for an accurate GPS fix…"))
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
+            .setMinUpdateIntervalMillis(1000L)
+            .setMinUpdateDistanceMeters(2f)
+            .setMaxUpdateDelayMillis(3000L)
+            .setWaitForAccurateLocation(true)
             .build()
         try {
             fused.requestLocationUpdates(request, callback, mainLooper)
@@ -115,5 +132,9 @@ class TrackingService : Service() {
         const val CHANNEL_ID = "ridetrack_recording"
         const val NOTIFICATION_ID = 42
         const val PREFS = "ridetrack_live"
+        private const val MAX_ACCURACY_METRES = 20f
+        private const val MIN_MOVEMENT_METRES = 4.0
+        private const val MAX_SEGMENT_METRES = 100.0
+        private const val MAX_PLAUSIBLE_SPEED_MPS = 15.0
     }
 }
